@@ -1,0 +1,53 @@
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$archive = Join-Path $env:TEMP 'azbridge-0.16.1-x64.zip'
+$url = 'https://github.com/Azure/azure-relay-bridge/releases/download/v0.16.1/azbridge.0.16.1.win-x64.zip'
+$expectedHash = '4ac85f4270c55271a419c3f5a13cb40606cf1edb5a4fa3c6bae066c7f7fc86f9'
+Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
+if ((Get-FileHash -Path $archive -Algorithm SHA256).Hash -ne $expectedHash) {
+    throw 'azbridge archive checksum mismatch'
+}
+if (Get-Service -Name azbridgesvc -ErrorAction SilentlyContinue) {
+    Stop-Service -Name azbridgesvc -Force
+}
+$installDir = Join-Path $env:ProgramFiles 'Azure Relay Bridge'
+New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+Expand-Archive -Path $archive -DestinationPath $installDir -Force
+Remove-Item $archive
+
+$configDir = Join-Path $env:ProgramData 'Microsoft\Azure Relay Bridge'
+New-Item -ItemType Directory -Path $configDir -Force | Out-Null
+$configPath = Join-Path $configDir 'azbridge_config.svc.yml'
+if (-not (Test-Path $configPath)) {
+    New-Item -ItemType File -Path $configPath | Out-Null
+}
+$acl = New-Object System.Security.AccessControl.FileSecurity
+$acl.SetAccessRuleProtection($true, $false)
+foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+    $identity = New-Object System.Security.Principal.SecurityIdentifier($sid)
+    $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', 'Allow')
+    $acl.AddAccessRule($rule)
+}
+Set-Acl -Path $configPath -AclObject $acl
+$config = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${config_base64}'))
+[IO.File]::WriteAllText($configPath, $config, (New-Object Text.UTF8Encoding($false)))
+
+Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+Set-Service -Name TermService -StartupType Automatic
+Start-Service -Name TermService
+
+$exe = Join-Path $installDir 'azbridge.exe'
+if (-not (Test-Path $exe)) {
+    throw 'azbridge executable was not installed'
+}
+if (-not (Get-Service -Name azbridgesvc -ErrorAction SilentlyContinue)) {
+    New-Service -Name azbridgesvc -BinaryPathName "`"$exe`" --svc" -DisplayName 'Azure Relay Bridge Service' -StartupType Automatic | Out-Null
+}
+New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\azbridgesvc' -Name Environment -PropertyType MultiString -Value @('AZURE_CLIENT_ID=${client_id}', 'AZURE_TOKEN_CREDENTIALS=prod') -Force | Out-Null
+Set-Service -Name azbridgesvc -StartupType Automatic
+Start-Service -Name azbridgesvc
+if ((Get-Service -Name azbridgesvc).Status -ne 'Running') {
+    throw 'azbridge service did not start'
+}

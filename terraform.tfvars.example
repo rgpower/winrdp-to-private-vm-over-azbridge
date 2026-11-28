@@ -1,0 +1,4 @@
+subscription_id       = "00000000-0000-0000-0000-000000000000"
+relay_namespace_name = "choose-a-globally-unique-relay-name"
+location              = "eastus2"
+# Supply admin_password securely, for example via TF_VAR_admin_password.
