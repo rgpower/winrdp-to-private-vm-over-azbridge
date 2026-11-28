@@ -256,6 +256,8 @@ to SYSTEM and administrators. Principals with VM administration or Run Command
 access can act using the attached managed identity. Protect your local Azure CLI
 token cache. Windows credentials and RDP's own security are still required.
 
+## Cleanup
+
 The VM, disk, NAT Gateway, public IP, and active Relay listener incur Azure
 charges. When finished, run `terraform destroy` from the same directory with
 the same inputs and credentials; then delete the local client configuration and
